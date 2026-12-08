@@ -1,0 +1,638 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PDFlow</title>
+<meta name="claude:search" content="PDF를 올리면 글자를 뽑아 문단·제목·표·굵게·정렬을 되살리고, 그 자리에서 고칠 수 있는 PDF 텍스트 추출기이자 간단한 문서 편집기. 형광펜, 메모, 찾아 바꾸기를 쓰고 워드·마크다운·HTML·텍스트로 저장한다. 아이보리 바탕에 세이지 녹색의 부드러운 카드 화면.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 56 56'%3E%3Crect width='56' height='56' rx='17' fill='%235E7262'/%3E%3Cpath d='M18 12.5h13.5l8 8V41a2.5 2.5 0 0 1-2.5 2.5H18a2.5 2.5 0 0 1-2.5-2.5V15a2.5 2.5 0 0 1 2.5-2.5zM31.5 12.5v8h8' fill='none' stroke='white' stroke-width='2.4' stroke-linejoin='round'/%3E%3Cpath d='M20.5 29.5c2.4-2.6 4.8-2.6 7.2 0s4.8 2.6 7.2 0M20.5 36c2.4-2.6 4.8-2.6 7.2 0s4.8 2.6 7.2 0' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Noto+Sans+KR:wght@300;400;500;700&family=Noto+Serif+KR:wght@400;600&display=swap">
+<style>
+/* VOICE: 차분하고 조용한 작업 도구 — 소리 없이 정리해 주는 책상
+   IDEA: 아이보리 종이 위에 납작하게 놓인 세이지색 도구들 (CALM KIT 색, 그림자 없는 평면)
+   PICTURE: 실제로 움직이는 편집기 자체가 화면의 중심
+   COLOUR/TYPE: Ivory 바탕, Sage 주색, Moss·Mist·Sand 보조 / Inter + Noto Sans KR, 문서는 Noto Serif KR
+   LAYOUT: 왼쪽 도구 기둥(올리기·복원 기능·결과), 오른쪽 탭 + 편집기 */
+:root{color-scheme:light dark;
+--bg:light-dark(#F1ECE5,#171b18);--card:light-dark(#F7F3EE,#202622);--paper:light-dark(#FFFDF9,#262d28);
+--ink:light-dark(#1F2A23,#E7ECE6);--muted:light-dark(#5B665E,#A9B4AB);--line:light-dark(#E4DDD3,#323a34);
+--sage:light-dark(#5E7262,#8FAA94);--sage-ink:light-dark(#FFFFFF,#14201a);--moss:light-dark(#A7B8A7,#55685a);--mist:light-dark(#DDE4DC,#2c3530);--sand:light-dark(#C9BDAF,#6d6357);
+--hi:light-dark(rgba(255,255,255,.95),rgba(255,255,255,.04));--lo:light-dark(rgba(160,142,118,.24),rgba(0,0,0,.45));
+--sh:none;--sh-in:none;--well:light-dark(#EFEAE2,#1b201d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,"Noto Sans KR",system-ui,sans-serif;overflow-x:clip}
+button,select,input,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--sage);outline-offset:2px}
+.card{background:var(--card);border-radius:28px;border:1px solid var(--line)}
+.btn{min-height:44px;padding:0 20px;border-radius:22px;border:1.5px solid var(--sand);background:transparent;cursor:pointer;display:inline-flex;align-items:center;gap:8px;font-size:15px;font-weight:500}
+.btn.primary{background:var(--sage);border-color:var(--sage);color:var(--sage-ink)}
+.btn:disabled{opacity:.45;cursor:default}
+.lbl{font-size:13px;color:var(--muted)}
+.sr{position:absolute;left:-9999px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{max-width:1760px;margin:0 auto;padding:40px max(4vw,16px) 8px;display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:16px}
+.logo{display:flex;align-items:center;gap:14px}
+.logo svg{flex:none;width:clamp(44px,5vw,54px);height:auto}
+.mark{margin:0;font:600 clamp(32px,4.2vw,44px)/1 Inter,sans-serif;letter-spacing:-.035em;color:var(--ink)}
+.mark span{font-weight:300;color:var(--sage);letter-spacing:-.02em}
+.sub{margin:10px 0 0;color:var(--muted);font-size:15px}
+.filechip{display:flex;align-items:center;gap:12px;padding:10px 18px;border-radius:24px;background:var(--card);border:1px solid var(--line);font-size:14px}
+.filechip small{display:block;color:var(--muted);font-size:13px}
+.filechip .btn{min-height:38px;padding:0 16px;font-size:14px}
+body.wide .side{display:none}
+</style>
+<header>
+  <div>
+    <div class="logo">
+      <svg viewBox="0 0 56 56" role="img" aria-label="PDFlow 로고">
+        <rect width="56" height="56" rx="17" fill="var(--sage)"/>
+        <path d="M18 12.5h13.5l8 8V41a2.5 2.5 0 0 1-2.5 2.5H18a2.5 2.5 0 0 1-2.5-2.5V15a2.5 2.5 0 0 1 2.5-2.5z" fill="none" stroke="var(--sage-ink)" stroke-width="2.2" stroke-linejoin="round"/>
+        <path d="M31.5 12.5v8h8" fill="none" stroke="var(--sage-ink)" stroke-width="2.2" stroke-linejoin="round"/>
+        <path d="M20.5 29.5c2.4-2.6 4.8-2.6 7.2 0s4.8 2.6 7.2 0" fill="none" stroke="var(--sage-ink)" stroke-width="2.2" stroke-linecap="round"/>
+        <path d="M20.5 36c2.4-2.6 4.8-2.6 7.2 0s4.8 2.6 7.2 0" fill="none" stroke="var(--sage-ink)" stroke-width="2.2" stroke-linecap="round" opacity=".6"/>
+      </svg>
+      <h1 class="mark">PDF<span>low</span></h1>
+    </div>
+    <p class="sub">PDF의 글과 양식을 그대로 옮기고, 이 자리에서 바로 고쳐요.</p>
+  </div>
+  <div class="filechip"><div aria-live="polite"><span id="fileName">예시 문서</span><small id="fileInfo">PDF를 올리면 그 내용으로 바뀌어요</small></div><label for="file" class="btn" role="button" tabindex="0" id="openBtn">PDF 열기</label></div>
+</header>
+
+<style>
+.wrap{max-width:1760px;margin:0 auto;padding:24px max(4vw,16px) 64px;display:flex;flex-wrap:wrap;gap:28px;align-items:flex-start}
+.side{flex:1 1 290px;max-width:330px;display:flex;flex-direction:column;gap:28px}
+.side .card{padding:26px}
+.side h2{margin:0 0 14px;font-size:15px;font-weight:600}
+.drop{display:flex;flex-direction:column;align-items:center;gap:12px;padding:26px 16px;border-radius:22px;border:1.5px dashed var(--moss);background:var(--well);text-align:center;cursor:pointer}
+.drop.over{outline:2px dashed var(--sage);outline-offset:-8px}
+.drop svg{width:40px;height:40px;stroke:var(--sage)}
+.bar{height:10px;border-radius:5px;background:var(--mist);overflow:hidden;margin-top:18px}
+.bar i{display:block;height:100%;width:0;background:var(--sage);border-radius:7px;transition:width .2s}
+.note{display:none;align-items:flex-start;gap:12px;margin-top:16px;padding:14px 16px;border-radius:18px;background:var(--mist);font-size:14px;line-height:1.55}
+.note.show{display:flex}
+.note .ok{flex:none;width:30px;height:30px;border-radius:50%;background:var(--sage);display:flex;align-items:center;justify-content:center}
+.note.err{background:light-dark(#F3E1DC,#3a2724)}.note.err .ok{background:#A4544A}
+.tg{position:relative;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:46px;font-size:15px;cursor:pointer}
+.tg input{position:absolute;opacity:0;width:1px;height:1px}
+.sw{flex:none;width:54px;height:30px;border-radius:15px;background:var(--mist);position:relative;transition:background .2s}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:light-dark(#fff,#dfe5df);transition:transform .2s}
+.tg input:checked+.sw{background:var(--sage)}.tg input:checked+.sw::after{transform:translateX(24px)}
+.tg input:focus-visible+.sw{outline:2px solid var(--sage);outline-offset:3px}
+</style>
+<div class="wrap">
+  <aside class="side">
+    <section class="card" aria-labelledby="up-h">
+      <h2 id="up-h">PDF 올리기</h2>
+      <label class="drop" id="drop">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4"/><path d="M12.5 17v-6M10 13.5l2.5-2.5 2.5 2.5"/></svg>
+        <span style="font-weight:500">PDF를 끌어다 놓거나<br>눌러서 고르기</span>
+        <span class="lbl">파일은 이 브라우저 안에서만 읽어요</span>
+        <input type="file" id="file" accept="application/pdf,.pdf" class="sr">
+      </label>
+      <div class="bar" role="progressbar" aria-label="읽는 중" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="bar"><i></i></div>
+      <div class="lbl" id="barText" style="margin-top:8px">예시 문서를 보여 주고 있어요</div>
+      <div class="note" id="note" role="status"><span class="ok"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><div id="noteText"></div></div>
+    </section>
+
+    <section class="card" aria-labelledby="opt-h">
+      <h2 id="opt-h">복원 기능</h2>
+      <div id="opts"></div>
+      <p class="lbl" style="margin:12px 0 0">하나씩 꺼 보면 각 기능이 무엇을 고치는지 바로 보여요.</p>
+    </section>
+
+  </aside>
+
+<style>
+.main{flex:999 1 640px;display:flex;flex-direction:column;gap:24px}
+.panel{padding:18px}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:4px 4px 16px}
+.grp{display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:20px;background:var(--well)}
+.tb{min-width:36px;height:36px;padding:0 10px;border:none;background:none;border-radius:16px;cursor:pointer;font-size:14px;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.tb:hover{background:var(--mist)}.tb.on{background:var(--sage);color:var(--sage-ink)}
+.tb svg{width:18px;height:18px}
+.sel{height:36px;border:none;background:transparent;border-radius:16px;padding:0 8px;font-size:14px;cursor:pointer}
+.dot{width:20px;height:20px;border-radius:50%;border:1px solid rgba(0,0,0,.08);padding:0;cursor:pointer;margin:0 3px}
+.find{display:none;flex-wrap:wrap;gap:10px;align-items:center;margin:0 4px 16px}
+.find.show{display:flex}
+.search{flex:1 1 220px;display:flex;align-items:center;gap:10px;height:48px;padding:0 18px;border-radius:24px;background:var(--paper);border:1px solid var(--line)}
+.search input{flex:1;border:none;background:none;outline:none;font-size:16px}
+.bar2{display:none;flex-wrap:wrap;gap:10px;align-items:center;margin:0 4px 16px;padding:12px 16px;border-radius:18px;background:var(--mist);font-size:14px}
+.bar2.show{display:flex}
+.ed{display:flex;flex-wrap:wrap;gap:18px}
+#doc{position:relative;flex:999 1 440px;min-height:520px;padding:clamp(24px,4vw,52px) clamp(20px,5vw,60px);background:var(--paper);border-radius:22px;border:1px solid var(--line);outline:none;
+  font-family:"Noto Serif KR",serif;font-size:16px;line-height:1.9;word-break:keep-all;overflow-wrap:anywhere}
+#doc h1,#doc h2,#doc h3,#doc h4{font-family:Inter,"Noto Sans KR",sans-serif;font-weight:600;line-height:1.35;margin:1.4em 0 .5em}
+#doc h1{font-size:28px}#doc h2{font-size:23px}#doc h3{font-size:19px}#doc h4{font-size:17px}
+#doc>:first-child{margin-top:0}#doc p{margin:0 0 1em}
+#doc .justify{text-align:justify}#doc .center{text-align:center}#doc .right{text-align:right}
+#doc blockquote{margin:0 0 1em;padding:.2em 1em;border-left:3px solid var(--moss);color:var(--muted)}
+#doc table{border-collapse:collapse;width:100%;margin:1em 0 1.4em;font-family:Inter,"Noto Sans KR",sans-serif;font-size:14px}
+#doc td,#doc th{border:1px solid var(--line);padding:8px 12px;text-align:left;vertical-align:top}
+#doc th{background:var(--mist);font-weight:500}#doc table.kv th{width:34%}#doc table.kv th.nw{width:1%}
+#doc .nw{white-space:nowrap;width:1%}
+#doc figure{margin:1.4em 0;text-align:center}#doc img{max-width:100%;border-radius:12px}
+#doc .pgmark{font:13px Inter,sans-serif;color:var(--muted);text-align:center;border-top:1px dashed var(--line);margin:2em 0 1em;padding-top:.4em}
+#doc mark.memo{background:light-dark(#F3E3B8,#5b4f2c);color:inherit;border-bottom:2px solid #C9A64E;cursor:pointer}
+#doc mark.memo.active{background:light-dark(#EBD38E,#7a6633)}
+.memos{flex:1 1 240px;max-width:300px;display:flex;flex-direction:column;gap:12px}
+.mini{flex:none;display:flex;gap:3px;padding:3px;border-radius:18px;background:var(--well)}
+.mini button{flex:1;min-height:38px;border:none;background:none;border-radius:15px;cursor:pointer;font-size:14px;color:var(--muted);white-space:nowrap}
+.mini button[aria-selected=true]{background:var(--sage);color:var(--sage-ink);font-weight:500}
+.mini small{font-size:12px;opacity:.8;margin-left:3px;font-variant-numeric:tabular-nums}
+.pv{display:flex;flex-direction:column;gap:12px}
+.toc{display:flex;flex-direction:column;gap:2px}
+.toc button{display:block;width:100%;text-align:left;border:none;background:none;border-radius:12px;padding:8px 10px;cursor:pointer;font-size:14px;line-height:1.4;color:var(--ink)}
+.toc button:hover{background:var(--mist)}.toc button.on{background:var(--mist);color:var(--sage);font-weight:500}
+.toc .it{display:flex;align-items:center;gap:2px}.toc .it>button:first-child{flex:1;min-width:0}
+.toc .x{flex:none;width:32px;height:32px;padding:0;border-radius:50%;text-align:center;color:var(--muted);font-size:17px;line-height:1;opacity:.55}
+.toc .it:hover .x,.toc .x:focus-visible{opacity:1}.toc .x:hover{background:light-dark(#F3E1DC,#3a2724);color:#A4544A}
+.toc .l2{padding-left:22px}.toc .l3,.toc .l4{padding-left:34px;font-size:13px;color:var(--muted)}
+.tocbar{display:flex;gap:6px;align-items:center;padding:2px 0 8px;border-bottom:1px solid var(--line);margin-bottom:6px}
+.tocbar .sel{flex:1;min-width:0;background:var(--well)}.tocbar .btn{min-height:38px;padding:0 12px;font-size:13px;white-space:nowrap}
+.tc{padding:12px;border-radius:18px;background:var(--paper);border:1px solid var(--line);font-size:13px}
+.tc b{font-weight:600;font-size:14px}
+.tc .pre{margin:8px 0 10px;overflow:hidden;border-radius:10px;border:1px solid var(--line)}
+.tc table{border-collapse:collapse;width:100%;font-size:12px}.tc td,.tc th{border-bottom:1px solid var(--line);padding:5px 8px;text-align:left;vertical-align:top;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tc th{background:var(--mist);font-weight:500}
+.tc .row{display:flex;flex-wrap:wrap;gap:6px}
+.tc .row button{min-height:34px;padding:0 12px;border-radius:17px;border:1px solid var(--sand);background:none;cursor:pointer;font-size:13px}
+.mc{padding:14px;border-radius:18px;background:var(--paper);border:1px solid var(--line);font-size:14px}
+.mc.active{outline:2px solid #C9A64E}
+.mc q{display:block;color:var(--muted);font-size:13px;margin-bottom:8px;quotes:"“" "”";overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mc textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:12px;padding:10px;background:var(--card);font-size:14px;resize:vertical}
+.mc .del{border:none;background:none;color:#A4544A;font-size:13px;cursor:pointer;min-height:36px;padding:0}
+.foot{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-top:18px;padding:0 4px}
+.saves{display:flex;flex-wrap:wrap;gap:10px}
+.empty{padding:40px;text-align:center;color:var(--muted)}
+#doc [style*="background-color"]{color:#1F2A23}
+/* 넓은 화면: 앱처럼 화면 크기에 고정하고, 왼쪽 기둥·문서·메모·표만 각자 스크롤 */
+@media (min-width:900px) and (min-height:600px){
+  html,body{height:100%;overflow:hidden}
+  body{display:flex;flex-direction:column}
+  header{flex:none;width:100%;padding-top:20px;padding-bottom:0}
+  .wrap{flex:1;min-height:0;width:100%;flex-wrap:nowrap;align-items:stretch;padding-top:18px;padding-bottom:20px;gap:24px}
+  .side{flex:0 0 300px;overflow-y:auto;overscroll-behavior:contain;padding:1px 6px 1px 1px;gap:20px;scrollbar-width:thin}
+  .main{min-height:0;gap:16px}
+  .main>.panel:not([hidden]){flex:1;min-height:0;display:flex;flex-direction:column}
+  .tools,.find,.bar2,.foot{flex:none}
+  #v-edit .ed{flex:1;min-height:0;flex-wrap:nowrap}
+  #doc{min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+  .memos{min-height:0}
+  .pv{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:1px;scrollbar-width:thin}
+}
+@media (min-width:900px) and (min-height:600px) and (max-height:820px){
+  .sub{display:none}.filechip{padding:8px 16px}
+  header{padding-top:14px}.wrap{padding-top:14px;padding-bottom:14px}
+  .panel{padding:14px}.tools{padding-bottom:10px}.foot{margin-top:10px}
+}
+@media(max-width:700px){.memos{max-width:none}#doc .justify{text-align:left}}
+</style>
+  <main class="main">
+
+    <section class="card panel" id="v-edit" aria-label="편집기">
+      <div class="tools" role="toolbar" aria-label="편집 도구">
+        <span class="grp"><button class="tb" id="sideBtn" aria-pressed="false" title="왼쪽 도구 접기" aria-label="왼쪽 도구 접기·펴기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M9.5 4.5v15"/></svg></button></span>
+        <span class="grp"><button class="tb" data-cmd="undo" aria-label="실행 취소" title="실행 취소 (Ctrl+Z)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/></svg></button><button class="tb" data-cmd="redo" aria-label="다시 실행" title="다시 실행 (Ctrl+Y)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 000 11H13"/></svg></button></span>
+        <span class="grp"><label class="sr" for="block">문단 서식</label><select class="sel" id="block"><option value="p">본문</option><option value="h1">제목 1</option><option value="h2">제목 2</option><option value="h3">제목 3</option><option value="blockquote">인용</option></select></span>
+        <span class="grp"><button class="tb" data-cmd="bold" aria-label="굵게" title="굵게 (Ctrl+B)"><b>B</b></button><button class="tb" data-cmd="italic" aria-label="기울임" title="기울임 (Ctrl+I)"><i style="font-family:serif">I</i></button><button class="tb" data-cmd="underline" aria-label="밑줄" title="밑줄 (Ctrl+U)"><u>U</u></button><button class="tb" data-cmd="strikeThrough" aria-label="취소선"><s>S</s></button></span>
+        <span class="grp" aria-label="형광펜"><button class="dot" data-hl="#F6E7A6" style="background:#F6E7A6" aria-label="노랑 형광펜"></button><button class="dot" data-hl="#CFE0CF" style="background:#CFE0CF" aria-label="세이지 형광펜"></button><button class="dot" data-hl="#F2D4CF" style="background:#F2D4CF" aria-label="분홍 형광펜"></button><button class="dot" data-hl="#D6E2EE" style="background:#D6E2EE" aria-label="하늘 형광펜"></button><button class="tb" data-hl="transparent" aria-label="형광펜 지우기" style="font-size:13px">지움</button></span>
+        <span class="grp"><button class="tb" data-cmd="insertUnorderedList" aria-label="글머리 목록"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="5" cy="7" r="1"/><circle cx="5" cy="12" r="1"/><circle cx="5" cy="17" r="1"/><path d="M9 7h11M9 12h11M9 17h11"/></svg></button><button class="tb" data-cmd="justifyLeft" aria-label="왼쪽 정렬"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h16M4 10h10M4 14h16M4 18h10"/></svg></button><button class="tb" data-cmd="justifyCenter" aria-label="가운데 정렬"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h16M7 10h10M4 14h16M7 18h10"/></svg></button><button class="tb" data-cmd="justifyFull" aria-label="양쪽 정렬"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h16M4 10h16M4 14h16M4 18h16"/></svg></button></span>
+        <span class="grp"><button class="tb" id="memoBtn" title="고른 문장에 메모 달기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 5h14v10H10l-5 4z"/></svg>메모</button><button class="tb" id="findBtn" title="찾아 바꾸기 (Ctrl+H)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>찾아 바꾸기</button></span>
+      </div>
+      <div class="find" id="find">
+        <div class="search"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg><label class="sr" for="fFrom">찾을 말</label><input id="fFrom" placeholder="찾을 말 (예: 도서 관)"></div>
+        <div class="search"><label class="sr" for="fTo">바꿀 말</label><input id="fTo" placeholder="바꿀 말 (예: 도서관)"></div>
+        <button class="btn primary" id="fGo">모두 바꾸기</button><span class="lbl" id="fInfo" aria-live="polite"></span>
+      </div>
+      <div class="bar2" id="restore" role="status"><span>이 문서를 고치던 내용이 이 브라우저에 남아 있어요.</span><button class="btn primary" id="rYes">이어서 고치기</button><button class="btn" id="rNo">새로 시작</button></div>
+      <div class="bar2" id="redo" role="status"><span>고친 내용이 있어요. 바뀐 설정으로 다시 뽑으면 고친 내용은 사라져요.</span><button class="btn primary" id="xYes">다시 뽑기</button><button class="btn" id="xNo">그대로 두기</button></div>
+      <div class="ed">
+        <article id="doc" contenteditable="true" spellcheck="false" aria-label="문서 편집 영역"></article>
+        <aside class="memos" aria-label="옆 패널">
+          <div class="mini" role="tablist" aria-label="옆 패널 보기">
+            <button role="tab" id="p-memo" aria-controls="pv-memo" aria-selected="true">메모<small id="n-memo"></small></button>
+            <button role="tab" id="p-toc" aria-controls="pv-toc" aria-selected="false" tabindex="-1">목차<small id="n-toc"></small></button>
+            <button role="tab" id="p-tbl" aria-controls="pv-tbl" aria-selected="false" tabindex="-1">표<small id="n-tbl"></small></button>
+          </div>
+          <div class="pv" id="pv-memo" role="tabpanel" aria-labelledby="p-memo"><div id="memoList" class="pv" style="overflow:visible"></div></div>
+          <div class="pv" id="pv-toc" role="tabpanel" aria-labelledby="p-toc" hidden>
+            <div class="tocbar"><label class="sr" for="tocLv">제목 단계</label><select id="tocLv" class="sel"><option value="h2">큰 제목</option><option value="h3">작은 제목</option><option value="h1">문서 제목</option></select><button class="btn" id="tocAdd" title="편집기에서 커서가 있는 문단을 제목으로 바꿔 목차에 넣어요">+ 이 문단 추가</button></div>
+            <nav class="toc" id="toc" aria-label="목차"></nav>
+          </div>
+          <div class="pv" id="pv-tbl" role="tabpanel" aria-labelledby="p-tbl" hidden></div>
+        </aside>
+      </div>
+      <div class="foot">
+        <span class="lbl" id="status" aria-live="polite"></span>
+        <div class="saves">
+          <button class="btn primary" id="sDocx">워드로 저장 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+          <button class="btn" id="sPdf">PDF</button><button class="btn" id="sHtml">HTML</button><button class="btn" id="sTxt">텍스트</button><button class="btn" id="copy">글자 복사</button>
+        </div>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<script src="./engine.js"></script>
+<script src="./export.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
+<script>
+{
+const $ = (id) => document.getElementById(id);
+const E = window.PDFlowEngine, X = window.PDFlowExport;
+const docEl = $("doc"), memoList = $("memoList");
+const OPTS = [["headerFooter", "머리글·쪽번호 지우기"], ["mergeLines", "끊긴 줄 이어 붙이기"], ["headings", "제목 구조 살리기"], ["tables", "표·항목 정리 복원"],
+  ["columns", "2단 편집 순서 바로잡기"], ["spacing", "띄어쓰기 보정"], ["keepStyle", "굵게·정렬 살리기"], ["images", "그림만 있는 쪽 넣기"], ["pageMarkers", "쪽 구분 넣기"]];
+const opts = Object.fromEntries(OPTS.map(([k]) => [k, k !== "pageMarkers"]));
+let src = null, result = null, name = "예시 문서", dirty = false, pendingOpts = null;
+const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
+const key = () => "pdflow-web:" + name;
+
+// ---------- 복원 기능 스위치 ----------
+$("opts").innerHTML = OPTS.map(([k, label]) => `<label class="tg"><span>${label}</span><input type="checkbox" id="o-${k}" ${opts[k] ? "checked" : ""}><span class="sw" aria-hidden="true"></span></label>`).join("");
+OPTS.forEach(([k]) => $("o-" + k).addEventListener("change", (e) => {
+  opts[k] = e.target.checked;
+  if (!src) { status("예시 문서에서는 설정을 바꿔도 달라지는 게 없어요. PDF를 올려 보세요."); return; }
+  if (dirty) { $("redo").classList.add("show"); return; }
+  run();
+}));
+$("xYes").onclick = () => { $("redo").classList.remove("show"); dirty = false; run(); };
+$("xNo").onclick = () => $("redo").classList.remove("show");
+
+// ---------- 옆 패널: 메모 / 목차 / 표 ----------
+const panes = ["memo", "toc", "tbl"];
+function showPane(t) {
+  panes.forEach((x) => { const b = $("p-" + x); b.setAttribute("aria-selected", x === t); b.tabIndex = x === t ? 0 : -1; $("pv-" + x).hidden = x !== t; });
+  store.set("pdflow-web:pane", t);
+}
+panes.forEach((t, i) => {
+  $("p-" + t).onclick = () => showPane(t);
+  $("p-" + t).onkeydown = (e) => {
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+    const n = panes[(i + (e.key === "ArrowRight" ? 1 : panes.length - 1)) % panes.length]; showPane(n); $("p-" + n).focus();
+  };
+});
+function scrollDocTo(el) { docEl.scrollTo({ top: Math.max(0, el.offsetTop - 16), behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); if (docEl.scrollHeight <= docEl.clientHeight + 2) el.scrollIntoView({ block: "start" }); }
+let heads = [];
+function renderToc() {
+  heads = [...docEl.querySelectorAll("h1,h2,h3,h4")].filter((x) => x.textContent.trim());
+  $("n-toc").textContent = heads.length || "";
+  $("toc").innerHTML = heads.length ? "" : '<p class="lbl" style="margin:0">문서에서 찾은 제목이 여기에 모여요. 문단 서식을 제목으로 바꾸면 목차에 들어가요.</p>';
+  heads.forEach((hd) => {
+    const row = document.createElement("div"); row.className = "it";
+    const b = document.createElement("button"); b.className = "l" + hd.tagName[1]; b.textContent = hd.textContent.trim();
+    b.onclick = () => scrollDocTo(hd);
+    const x = document.createElement("button"); x.className = "x"; x.textContent = "×";
+    x.setAttribute("aria-label", `‘${b.textContent}’ 목차에서 빼기`); x.title = "목차에서 빼기 (글은 본문으로 남아요)";
+    x.onclick = () => { const p = document.createElement("p"); p.innerHTML = hd.innerHTML; hd.replaceWith(p); changed(); renderToc(); status("목차에서 뺐어요. 글은 본문 문단으로 남아 있어요."); };
+    row.append(b, x); $("toc").append(row);
+  });
+  markToc();
+}
+// 편집기에서 마지막으로 커서가 있던 곳 (옆 패널 버튼을 눌러도 잊지 않게)
+let lastRange = null;
+document.addEventListener("selectionchange", () => { const s = getSelection(); if (s.rangeCount && docEl.contains(s.anchorNode)) lastRange = s.getRangeAt(0).cloneRange(); });
+$("tocAdd").addEventListener("mousedown", (e) => e.preventDefault());
+$("tocAdd").onclick = () => {
+  const n = lastRange && docEl.contains(lastRange.startContainer) ? blockOf(lastRange.startContainer) : null;
+  if (!n) { status("목차에 넣을 문단을 편집기에서 먼저 한 번 눌러 주세요."); return; }
+  if (/^(LI|TD|TH)$/.test(n.tagName)) { status("목록이나 표 안의 글은 목차에 넣을 수 없어요."); return; }
+  if (!n.textContent.trim()) { status("빈 문단은 목차에 넣을 수 없어요."); return; }
+  const h = document.createElement($("tocLv").value); h.innerHTML = n.innerHTML;
+  if (n.classList.contains("center")) h.className = "center";
+  n.replaceWith(h); changed(); renderToc(); lastRange = null;
+  status(`‘${h.textContent.trim().slice(0, 20)}’을(를) 목차에 넣었어요.`);
+};
+function markToc() {
+  let cur = -1;
+  const inner = docEl.scrollHeight > docEl.clientHeight + 2;  // 넓은 화면: 문서 칸 안에서 스크롤 / 좁은 화면: 페이지 스크롤
+  heads.forEach((hd, i) => { if (inner ? hd.offsetTop <= docEl.scrollTop + 40 : hd.getBoundingClientRect().top <= 90) cur = i; });
+  $("toc").querySelectorAll("button").forEach((b, i) => b.classList.toggle("on", i === cur));
+}
+docEl.addEventListener("scroll", () => requestAnimationFrame(markToc), { passive: true });
+addEventListener("scroll", () => requestAnimationFrame(markToc), { passive: true });
+function tableRows(t) { return [...t.rows].map((r) => [...r.cells].map((c) => c.innerText.trim())); }
+function renderTables() {
+  const tbls = [...docEl.querySelectorAll("table")];
+  $("n-tbl").textContent = tbls.length || "";
+  const box = $("pv-tbl"); box.innerHTML = "";
+  if (!tbls.length) { box.innerHTML = '<p class="lbl" style="margin:0">문서에서 찾은 표가 여기에 모여요.</p>'; return; }
+  tbls.forEach((t, i) => {
+    const rows = tableRows(t), cols = Math.max(...rows.map((r) => r.length));
+    const c = document.createElement("div"); c.className = "tc";
+    const kv = t.classList.contains("kv");
+    const cell = (v, k, j) => { const tag = (!kv && k === 0) || (kv && j === 0) ? "th" : "td"; return `<${tag}>${esc(v)}</${tag}>`; };
+    c.innerHTML = `<b>표 ${i + 1}</b> <span class="lbl">${rows.length}줄 × ${cols}칸</span><div class="pre"><table>${rows.slice(0, 3).map((r, k) => `<tr>${r.map((v, j) => cell(v, k, j)).join("")}</tr>`).join("")}</table></div><div class="row"><button data-a="go">위치로</button><button data-a="copy">복사</button><button data-a="csv">CSV 저장</button></div>`;
+    c.querySelector('[data-a="go"]').onclick = () => scrollDocTo(t);
+    c.querySelector('[data-a="copy"]').onclick = () => copy(tableRows(t).map((r) => r.join("\t")).join("\n"), "표를 복사했어요. 엑셀에 붙여 넣을 수 있어요.");
+    c.querySelector('[data-a="csv"]').onclick = () => save(`${name}_표${i + 1}.csv`, "\ufeff" + tableRows(t).map((r) => r.map((v) => `"${v.replace(/"/g, '""')}"`).join(",")).join("\r\n"));
+    box.append(c);
+  });
+}
+function refreshSide() { renderToc(); renderTables(); }
+let sideTimer = null;
+const refreshSideSoon = () => { clearTimeout(sideTimer); sideTimer = setTimeout(refreshSide, 400); };
+
+// ---------- 왼쪽 도구 접기 (편집기 넓게) ----------
+function applyWide(w) {
+  document.body.classList.toggle("wide", w);
+  $("sideBtn").setAttribute("aria-pressed", w); $("sideBtn").classList.toggle("on", w);
+  $("sideBtn").title = w ? "왼쪽 도구 펴기" : "왼쪽 도구 접기";
+  store.set("pdflow-web:wide", w ? "1" : "");
+}
+$("sideBtn").onclick = () => applyWide(!document.body.classList.contains("wide"));
+$("openBtn").onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("file").click(); } };
+applyWide(store.get("pdflow-web:wide") === "1");
+
+// ---------- PDF 읽기 ----------
+const BOLD = E.BOLD_RE;
+async function readPdf(buf, onProg) {
+  const lib = window.pdfjsLib;
+  if (!lib) throw new Error("PDF를 읽는 도구(pdf.js)를 불러오지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.");
+  try { lib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"; } catch (e) {}
+  const pdf = await lib.getDocument({ data: buf, isEvalSupported: false, fontExtraProperties: true, disableFontFace: true }).promise;
+  const pages = []; let rawText = "";
+  for (let n = 1; n <= pdf.numPages; n++) {
+    const page = await pdf.getPage(n), vp = page.getViewport({ scale: 1 });
+    const tc = await page.getTextContent();
+    let edges = [];
+    if (tc.items.some((i) => i.str && i.str.trim())) { try { edges = pageEdges(await page.getOperatorList(), vp, lib.OPS); } catch (e) { edges = []; } }
+    const fonts = {}, chars = [];
+    for (const it of tc.items) {
+      if (typeof it.str !== "string") continue;
+      rawText += it.str + (it.hasEOL ? "\n" : "");
+      if (!it.str) continue;
+      const [a, b, c, d, e, f] = it.transform;
+      if (Math.abs(b) > 0.05 * Math.abs(a) || Math.abs(c) > 0.05 * Math.abs(d)) continue;
+      const size = Math.hypot(c, d) || Math.abs(a) || 10;
+      let fi = fonts[it.fontName];
+      if (!fi) {
+        let fname = "", bold = false;
+        try { const fo = page.commonObjs.get(it.fontName); fname = (fo && (fo.name || fo.loadedName)) || ""; bold = !!(fo && (fo.bold || fo.black)); } catch (err) {}
+        fi = fonts[it.fontName] = { bold: bold || BOLD.test(fname.split("+").pop()) };
+      }
+      const [px, py] = vp.convertToViewportPoint(e, f);
+      const letters = [...it.str], slot = (it.width || size * letters.length * 0.6) / letters.length;
+      letters.forEach((ch, k) => chars.push({ t: ch, x0: px + k * slot, x1: px + (k + 1) * slot, top: py - size * 0.88, bottom: py + size * 0.12, size: Math.round(size * 100) / 100, bold: fi.bold }));
+    }
+    rawText += "\n\n";
+    let image = null;
+    if (!chars.some((c) => c.t.trim())) image = await snapshot(page);
+    pages.push({ chars, edges, width: vp.width, height: vp.height, image });
+    onProg(n, pdf.numPages);
+  }
+  return { doc: { pages }, raw: rawText };
+}
+// 쪽 위에 그려진 선(표의 칸 선)을 모은다: 그리기 명령을 따라가며 좌표를 화면 좌표로 바꾼다
+function pageEdges(ops, vp, OPS) {
+  const out = [], stack = []; let m = [1, 0, 0, 1, 0, 0], pending = [];
+  const mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
+  const pt = (x, y) => vp.convertToViewportPoint(m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]);
+  const seg = (a, b) => pending.push({ x0: Math.min(a[0], b[0]), x1: Math.max(a[0], b[0]), top: Math.min(a[1], b[1]), bottom: Math.max(a[1], b[1]) });
+  const PAINT = new Set([OPS.stroke, OPS.closeStroke, OPS.fill, OPS.eoFill, OPS.fillStroke, OPS.eoFillStroke, OPS.closeFillStroke, OPS.closeEOFillStroke]);
+  for (let i = 0; i < ops.fnArray.length && out.length < 20000; i++) {
+    const fn = ops.fnArray[i], args = ops.argsArray[i];
+    if (fn === OPS.save) stack.push(m);
+    else if (fn === OPS.restore) m = stack.pop() || [1, 0, 0, 1, 0, 0];
+    else if (fn === OPS.transform) m = mul(m, args);
+    else if (fn === OPS.paintFormXObjectBegin) { stack.push(m); if (Array.isArray(args[0]) && args[0].length === 6) m = mul(m, args[0]); }
+    else if (fn === OPS.paintFormXObjectEnd) m = stack.pop() || [1, 0, 0, 1, 0, 0];
+    else if (fn === OPS.constructPath) {
+      const sub = args[0], c = args[1]; let k = 0, cur = null, start = null;
+      for (const op of sub) {
+        if (op === OPS.rectangle) {
+          const [x, y, w, hh] = c.slice(k, k + 4); k += 4;
+          const a = pt(x, y), b = pt(x + w, y), d = pt(x + w, y + hh), e = pt(x, y + hh);
+          seg(a, b); seg(b, d); seg(d, e); seg(e, a);
+        } else if (op === OPS.moveTo) { cur = start = pt(c[k], c[k + 1]); k += 2; }
+        else if (op === OPS.lineTo) { const n = pt(c[k], c[k + 1]); k += 2; if (cur) seg(cur, n); cur = n; }
+        else if (op === OPS.curveTo) { cur = pt(c[k + 4], c[k + 5]); k += 6; }
+        else if (op === OPS.curveTo2 || op === OPS.curveTo3) { cur = pt(c[k + 2], c[k + 3]); k += 4; }
+        else if (op === OPS.closePath) { if (cur && start) seg(cur, start); cur = start; }
+      }
+    } else if (PAINT.has(fn)) { out.push(...pending); pending = []; }
+    else if (fn === OPS.endPath) pending = [];
+  }
+  return out;
+}
+async function snapshot(page) {
+  try {
+    const v = page.getViewport({ scale: 1.4 }), cv = document.createElement("canvas");
+    cv.width = Math.ceil(v.width); cv.height = Math.ceil(v.height);
+    const ctx = cv.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, cv.width, cv.height);
+    await page.render({ canvasContext: ctx, viewport: v }).promise;
+    const d = ctx.getImageData(0, 0, cv.width, cv.height).data; let s = 0, s2 = 0, n = 0;
+    for (let i = 0; i < d.length; i += 4 * 97) { const g = (d[i] + d[i + 1] + d[i + 2]) / 3; s += g; s2 += g * g; n++; }
+    if (Math.sqrt(s2 / n - (s / n) ** 2) < 4) return null;
+    return cv.toDataURL("image/jpeg", 0.82);
+  } catch (e) { return null; }
+}
+
+// ---------- 처리 & 화면 ----------
+function run() {
+  if (src && src.py) return runPy();
+  result = E.process(src, opts);
+  setDoc(result.html);
+  const st = result.stats;
+  const bits = [`${st["쪽 수"]}쪽을 정리했어요.`];
+  if (st["글자 없는 쪽"]) bits.push(`${st["글자 없는 쪽"]}쪽은 글자 없이 그림뿐이라${st["그림으로 넣은 쪽"] ? ` 그중 ${st["그림으로 넣은 쪽"]}쪽은 그림으로 넣었어요` : " 글자를 뽑지 못했어요"}.`);
+  if (st["글자 없는 쪽"] === st["쪽 수"]) bits.push("모든 쪽이 그림이에요. 스캔했거나 글자를 그림으로 저장한 PDF라서, 글자까지 읽으려면 컴퓨터용 PDFlow(파이썬)나 OCR이 필요해요.");
+  note(bits.join(" "));
+}
+// 파이썬판(app.py)으로 열었을 때: PDF 읽기는 컴퓨터에서 도는 파이썬 엔진(pdflow.py)이 맡는다
+const PY = !!window.PDFLOW_PY;
+if (PY) document.querySelector("#drop .lbl").textContent = "파일은 이 컴퓨터 안에서만 읽어요";
+let pyTurn = 0;
+async function runPy() {
+  const my = ++pyTurn;
+  let p = 8; progress(p, "PDF를 읽는 중…");
+  const tick = setInterval(() => { p += (92 - p) * 0.06; progress(p, "PDF를 읽는 중…"); }, 250);
+  try {
+    const r = await fetch("api/extract?opts=" + encodeURIComponent(JSON.stringify(opts)), { method: "POST", headers: { "Content-Type": "application/pdf" }, body: src.py });
+    const j = await r.json().catch(() => ({ error: "PDFlow 프로그램이 응답하지 않아요. 검은 창이 켜져 있는지 확인해 주세요." }));
+    if (my !== pyTurn) return false;
+    if (!r.ok || j.error) throw new Error(j.error || "PDF를 읽지 못했어요.");
+    setDoc(j.html);
+    const st = j.stats || {};
+    $("fileInfo").textContent = `${st["쪽 수"] || 0}쪽 · ${src.mb}MB`;
+    const bits = [`${st["쪽 수"] || 0}쪽을 정리했어요.`];
+    if (st["그림 글자 복원"]) bits.push("글자가 그림으로 저장된 PDF라서, PDF 안에 남아 있던 원래 글자를 꺼내 복원했어요.");
+    if (st["글자 없는 쪽"]) bits.push(`${st["글자 없는 쪽"]}쪽은 글자 없이 그림뿐이라${st["그림으로 넣은 쪽"] ? ` 그중 ${st["그림으로 넣은 쪽"]}쪽은 그림으로 넣었어요` : " 글자를 뽑지 못했어요"}.`);
+    if (st["글자 없는 쪽"] && st["글자 없는 쪽"] === st["쪽 수"]) bits.push("모든 쪽이 그림이에요. 스캔한 PDF라서 글자까지 읽으려면 OCR이 필요해요.");
+    note(bits.join(" "));
+    clearInterval(tick); progress(100, "다 읽었어요");
+    return true;
+  } catch (e) {
+    clearInterval(tick);
+    if (my === pyTurn) { progress(0, "읽지 못했어요"); $("fileInfo").textContent = "열지 못한 파일"; note((e && e.message) || "PDF를 읽지 못했어요.", true); }
+    return false;
+  } finally { clearInterval(tick); }
+}
+function setDoc(html) { docEl.innerHTML = html; docEl.scrollTop = 0; renderMemos(); refreshSide(); count(); dirty = false; }
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+function note(msg, err) { $("noteText").textContent = msg; $("note").classList.add("show"); $("note").classList.toggle("err", !!err); }
+function progress(p, text) { $("bar").querySelector("i").style.width = p + "%"; $("bar").setAttribute("aria-valuenow", Math.round(p)); $("barText").textContent = text; }
+
+async function openFile(file) {
+  if (!file) return;
+  if (!/\.pdf$/i.test(file.name) && file.type !== "application/pdf") { note("PDF 파일만 열 수 있어요.", true); return; }
+  name = file.name.replace(/\.pdf$/i, "");
+  $("fileName").textContent = file.name; $("fileInfo").textContent = `${(file.size / 1048576).toFixed(1)}MB · 읽는 중`;
+  $("note").classList.remove("show"); progress(2, "PDF를 여는 중…");
+  if (PY) {
+    src = { py: await file.arrayBuffer(), mb: (file.size / 1048576).toFixed(1) };
+    if (await runPy()) {
+      const saved = store.get(key());
+      if (saved && saved !== docEl.innerHTML) $("restore").classList.add("show"); else $("restore").classList.remove("show");
+    }
+    return;
+  }
+  try {
+    const out = await readPdf(new Uint8Array(await file.arrayBuffer()), (n, t) => progress(4 + (n / t) * 92, `${n} / ${t}쪽 읽는 중…`));
+    src = out.doc;
+    $("fileInfo").textContent = `${src.pages.length}쪽 · ${(file.size / 1048576).toFixed(1)}MB`;
+    run(); progress(100, "다 읽었어요");
+    const saved = store.get(key());
+    if (saved && saved !== docEl.innerHTML) $("restore").classList.add("show"); else $("restore").classList.remove("show");
+  } catch (e) {
+    progress(0, "읽지 못했어요"); $("fileInfo").textContent = "열지 못한 파일";
+    note(/password/i.test(e && e.name || "") ? "암호가 걸린 PDF라서 열 수 없어요." : (e && e.message) || "PDF를 읽지 못했어요.", true);
+  }
+}
+$("file").onchange = (e) => openFile(e.target.files[0]);
+const drop = $("drop");
+["dragenter", "dragover"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", (e) => openFile(e.dataTransfer.files[0]));
+$("rYes").onclick = () => { docEl.innerHTML = store.get(key()); renderMemos(); refreshSide(); count(); dirty = true; $("restore").classList.remove("show"); };
+$("rNo").onclick = () => { store.set(key(), docEl.innerHTML); $("restore").classList.remove("show"); };
+
+// ---------- 편집기 ----------
+try { document.execCommand("styleWithCSS", false, true); } catch (e) {}
+const exec = (c, v = null) => { docEl.focus(); document.execCommand(c, false, v); refresh(); changed(); };
+document.querySelectorAll(".tools button").forEach((b) => b.addEventListener("mousedown", (e) => e.preventDefault()));
+document.querySelectorAll("[data-cmd]").forEach((b) => (b.onclick = () => exec(b.dataset.cmd)));
+document.querySelectorAll("[data-hl]").forEach((b) => (b.onclick = () => { if (getSelection().isCollapsed) { status("형광펜을 칠할 부분을 먼저 드래그해서 골라 주세요."); return; } exec("hiliteColor", b.dataset.hl); }));
+$("block").onchange = (e) => exec("formatBlock", "<" + e.target.value + ">");
+function refresh() {
+  ["bold", "italic", "underline", "strikeThrough", "insertUnorderedList", "justifyLeft", "justifyCenter", "justifyFull"].forEach((c) => {
+    let on = false; try { on = document.queryCommandState(c); } catch (e) {}
+    document.querySelectorAll(`[data-cmd="${c}"]`).forEach((b) => { b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
+  });
+  let v = ""; try { v = String(document.queryCommandValue("formatBlock") || "").toLowerCase(); } catch (e) {}
+  $("block").value = ["h1", "h2", "h3", "blockquote"].includes(v) ? v : "p";
+}
+document.addEventListener("selectionchange", () => { const s = getSelection(); if (s.anchorNode && docEl.contains(s.anchorNode)) refresh(); });
+
+const blockOf = (n) => { while (n && n !== docEl) { if (n.nodeType === 1 && /^(P|H[1-6]|LI|BLOCKQUOTE|TD|TH)$/.test(n.tagName)) return n; n = n.parentNode; } return null; };
+$("memoBtn").onclick = () => {
+  const s = getSelection();
+  if (!s.rangeCount || s.isCollapsed || !docEl.contains(s.anchorNode)) { status("메모를 달 문장을 먼저 드래그해서 골라 주세요."); return; }
+  const r = s.getRangeAt(0);
+  if (blockOf(r.startContainer) !== blockOf(r.endContainer)) { status("메모는 한 문단 안에서만 달 수 있어요."); return; }
+  const m = document.createElement("mark"); m.className = "memo"; m.dataset.id = "m" + Date.now(); m.dataset.note = "";
+  m.appendChild(r.extractContents()); r.insertNode(m); s.removeAllRanges();
+  showPane("memo"); renderMemos(m.dataset.id); changed();
+};
+function renderMemos(focusId) {
+  const marks = [...docEl.querySelectorAll("mark.memo")];
+  $("n-memo").textContent = marks.length || "";
+  memoList.innerHTML = marks.length ? "" : '<p class="lbl" style="margin:0">문장을 드래그해서 고른 뒤 <b>메모</b>를 누르면 여기에 메모가 생겨요.</p>';
+  marks.forEach((m, i) => {
+    const c = document.createElement("div"); c.className = "mc"; c.dataset.id = m.dataset.id;
+    const no = document.createElement("b"); no.textContent = `메모 ${i + 1}`; no.style.cssText = "display:block;font-size:13px;margin-bottom:2px";
+    const q = document.createElement("q"); q.textContent = m.textContent;
+    const ta = document.createElement("textarea"); ta.value = m.dataset.note || ""; ta.placeholder = "메모를 적어 주세요"; ta.setAttribute("aria-label", `메모 ${i + 1}`);
+    ta.oninput = () => { m.dataset.note = ta.value; m.title = ta.value; changed(); };
+    ta.onfocus = () => activate(m.dataset.id);
+    const d = document.createElement("button"); d.className = "del"; d.textContent = "메모 지우기";
+    d.onclick = () => { m.replaceWith(...m.childNodes); renderMemos(); changed(); };
+    c.append(no, q, ta, d); memoList.append(c);
+    if (m.dataset.id === focusId) setTimeout(() => ta.focus(), 0);
+  });
+}
+function activate(id) {
+  docEl.querySelectorAll("mark.memo").forEach((m) => m.classList.toggle("active", m.dataset.id === id));
+  memoList.querySelectorAll(".mc").forEach((c) => c.classList.toggle("active", c.dataset.id === id));
+}
+docEl.addEventListener("click", (e) => { const m = e.target.closest("mark.memo"); if (m) { showPane("memo"); activate(m.dataset.id); memoList.querySelector(`[data-id="${m.dataset.id}"]`)?.scrollIntoView({ block: "nearest" }); } });
+
+$("findBtn").onclick = () => { const f = $("find"); f.classList.toggle("show"); if (f.classList.contains("show")) $("fFrom").focus(); };
+$("fGo").onclick = () => {
+  const from = $("fFrom").value, to = $("fTo").value;
+  if (!from) { $("fInfo").textContent = "찾을 말을 적어 주세요."; return; }
+  const w = document.createTreeWalker(docEl, NodeFilter.SHOW_TEXT), nodes = []; let n = 0;
+  while (w.nextNode()) nodes.push(w.currentNode);
+  nodes.forEach((t) => { const p = t.nodeValue.split(from); if (p.length > 1) { n += p.length - 1; t.nodeValue = p.join(to); } });
+  $("fInfo").textContent = n ? `${n}곳을 바꿨어요.` : "찾는 말이 없어요.";
+  if (n) changed();
+};
+document.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "h") { e.preventDefault(); $("find").classList.add("show"); $("fFrom").focus(); } });
+
+let timer = null;
+function changed() {
+  dirty = true; count();
+  clearTimeout(timer);
+  timer = setTimeout(() => { store.set(key(), docEl.innerHTML); status("이 브라우저에 저장됨 · " + new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" })); }, 600);
+}
+docEl.addEventListener("input", () => { changed(); refreshSideSoon(); if (memoList.querySelectorAll(".mc").length !== docEl.querySelectorAll("mark.memo").length) renderMemos(); });
+function count() { $("status").textContent = `글자 ${docEl.innerText.replace(/\s/g, "").length.toLocaleString("ko-KR")}자 (공백 제외)`; }
+let stTimer = null;
+function status(msg) { $("status").textContent = msg; clearTimeout(stTimer); stTimer = setTimeout(count, 3500); }
+
+// ---------- 저장 ----------
+// Claude 안에서는 Claude의 저장 기능을, 설치한 앱(내 컴퓨터)에서는 브라우저 다운로드를 쓴다
+const inClaude = () => !!(window.claude && window.claude.use) || location.hostname.endsWith("claude.ai") || location.protocol === "blob:" || window.top !== window;
+let dl = null;
+const dlReady = (async () => { for (let i = 0; i < 20 && !(window.claude && window.claude.use); i++) await new Promise((r) => setTimeout(r, 150)); try { dl = window.claude && (await window.claude.use("downloads")); } catch (e) { dl = null; } })();
+function localSave(filename, data) {
+  const blob = data instanceof Blob ? data : new Blob([data], { type: "application/octet-stream" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = filename;
+  document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+  status(`${filename} 파일을 저장했어요 (다운로드 폴더).`);
+}
+async function save(filename, data) {
+  if (!inClaude()) { localSave(filename, data); return; }
+  if (!dl) await Promise.race([dlReady, new Promise((r) => setTimeout(r, 1500))]);
+  if (!dl) { status("이 화면에서는 파일로 저장할 수 없어요. 글자 복사를 써 주세요."); return; }
+  try { await dl.save({ filename, data }); status(`${filename} 저장을 보냈어요.`); }
+  catch (e) { status(e && e.code === "declined" ? "저장을 취소했어요." : e && e.code === "rate_limited" ? "저장 창이 이미 열려 있어요. 잠시 뒤 다시 눌러 주세요." : "저장하지 못했어요."); }
+}
+async function copy(text, msg) { try { await navigator.clipboard.writeText(text); status(msg); } catch (e) { status("복사하지 못했어요. 글자를 직접 골라 복사해 주세요."); } }
+const EXPORT_CSS = 'body{margin:0;background:#F7F3EE;color:#1F2A23;font:16px/1.9 "Noto Serif KR",serif;word-break:keep-all}main{max-width:740px;margin:40px auto;padding:48px 56px;background:#FFFDF9;border-radius:20px}h1,h2,h3,h4{font-family:Inter,"Noto Sans KR",sans-serif;line-height:1.35}.justify{text-align:justify}.center{text-align:center}.right{text-align:right}table{border-collapse:collapse;width:100%}td,th{border:1px solid #E4DDD3;padding:8px 12px;text-align:left;vertical-align:top}th{background:#DDE4DC}.nw{white-space:nowrap;width:1%}img{max-width:100%}mark.memo{background:#F3E3B8}.pgmark{color:#5B665E;text-align:center;border-top:1px dashed #E4DDD3}.memos{margin-top:3em;border-top:1px solid #E4DDD3;font-size:15px}';
+$("sDocx").onclick = () => save(name + ".docx", X.docx(docEl, name));
+const PDF_CSS = '.pf{font:15px/1.85 "Noto Serif KR","바탕",Batang,AppleMyungjo,serif;color:#1F2A23;word-break:keep-all;overflow-wrap:anywhere}.pf h1,.pf h2,.pf h3,.pf h4{font-family:"Malgun Gothic","맑은 고딕","Apple SD Gothic Neo","Noto Sans KR",sans-serif;line-height:1.35;margin:0;padding:18px 0 8px}.pf>:first-child{padding-top:0}.pf h1{font-size:26px}.pf h2{font-size:21px}.pf h3{font-size:18px}.pf h4{font-size:16px}.pf p{margin:0;padding:0 0 12px}.pf .justify{text-align:justify}.pf .center{text-align:center}.pf .right{text-align:right}.pf ul,.pf ol{margin:0;padding:0 0 12px 22px}.pf table{border-collapse:collapse;width:100%;margin:0 0 14px;font:13px/1.6 "Malgun Gothic","Apple SD Gothic Neo",sans-serif}.pf td,.pf th{border:1px solid #d9d2c7;padding:6px 9px;text-align:left;vertical-align:top}.pf th{background:#e6ebe5;font-weight:600}.pf .nw{white-space:nowrap;width:1%}.pf figure{margin:0 0 14px;text-align:center}.pf img{max-width:100%}.pf mark.memo{background:#F3E3B8;color:inherit}.pf .pgmark{display:none}.pf blockquote{margin:0 0 12px;padding:0 12px;border-left:3px solid #A7B8A7;color:#5B665E}.pf .memos{border-top:1px solid #d9d2c7;padding-top:10px;font-size:13px}.pf .memos h3{padding-top:0}';
+let pdfBusy = false;
+$("sPdf").onclick = async () => {
+  if (pdfBusy) return; pdfBusy = true; $("sPdf").disabled = true;
+  try {
+    status("PDF를 만드는 중…");
+    const bytes = await X.pdf(docEl, name, PDF_CSS, (n) => status(`PDF를 만드는 중… ${n}쪽`));
+    await save(name + ".pdf", bytes);
+  } catch (e) { status("이 브라우저에서는 PDF를 만들지 못했어요. 워드로 저장한 뒤 PDF로 바꿔 주세요."); }
+  finally { pdfBusy = false; $("sPdf").disabled = false; }
+};
+$("sHtml").onclick = () => save(name + ".html", X.html(docEl, name, EXPORT_CSS));
+$("sTxt").onclick = () => save(name + ".txt", docEl.innerText);
+$("copy").onclick = () => copy(docEl.innerText, "글자를 복사했어요.");
+
+// ---------- 처음 화면: 예시 문서 ----------
+setDoc(`<h2>개인 텀프로젝트 최종 발표 공고</h2>
+<p class="justify">이번 발표는 개인별 프로젝트의 진행 과정, <b>AI를 활용하면서 내린 주요 의사결정</b>, 실제 구현 결과를 짧고 명확하게 설명하는 자리입니다. 결과물의 완성도와 함께 <span style="background-color:#F6E7A6">AI 활용 과정의 충실성</span>을 평가합니다.</p>
+<table class="kv"><tr><th>발표 대상</th><td>개인 텀프로젝트를 수행한 모든 학생 (1인 1발표)</td></tr><tr><th>발표 시간</th><td><mark class="memo" data-id="m1" data-note="시연 시간까지 포함인지 확인하기">학생 1인당 5분 이내</mark> (시간 엄수)</td></tr><tr><th>발표 자료 제출</th><td>LMS 업로드 / 기한 및 세부 제출 형식 별도 안내</td></tr></table>
+<h3>발표에서 반드시 전달할 세 가지</h3>
+<ul><li><b>진행 과정</b>: 어떤 문제를 발견하고, 계획·구현·검증·수정의 단계를 거쳤는가?</li><li><b>주요 의사결정</b>: 왜 그 기능과 AI 도구를 선택했으며, 문제가 생겼을 때 어떻게 바꾸었는가?</li><li><b>결과물</b>: 실제로 무엇이 구현되었고, 어떤 방식으로 작동하며, 어떤 한계가 남았는가?</li></ul>`);
+{ const p = store.get("pdflow-web:pane"); if (panes.includes(p)) showPane(p); }
+}
+</script>
+</body>
+</html>

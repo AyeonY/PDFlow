@@ -1,0 +1,7 @@
+pdfplumber>=0.11
+pypdf>=4.0
+pandas>=2.0
+openpyxl>=3.1
+python-docx>=1.1
+# 검증용 샘플 PDF를 새로 만들 때만 필요
+reportlab>=4.0
